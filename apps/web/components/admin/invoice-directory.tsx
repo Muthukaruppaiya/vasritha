@@ -16,6 +16,15 @@ import { InvoiceBill, type InvoiceBillData } from "./invoice-bill";
 import { adminFetch, formatDate, formatMoney, getAdminUser } from "../../lib/admin-api";
 import { useAdminQuery } from "../../hooks/use-admin-query";
 
+type InvoiceDetail = InvoiceBillData & {
+  payment?: {
+    provider: string;
+    provider_payment_id: string | null;
+    amount: string;
+    status: string;
+  } | null;
+};
+
 type InvoiceRow = {
   id: string;
   order_number: string;
@@ -75,7 +84,8 @@ export function InvoiceDirectory({
   const [statusFilter, setStatusFilter] = useState("");
   const [fromDate, setFromDate] = useState(() => (channel === "pos" ? indiaToday() : ""));
   const [toDate, setToDate] = useState(() => (channel === "pos" ? indiaToday() : ""));
-  const [selected, setSelected] = useState<InvoiceBillData | null>(null);
+  const [selected, setSelected] = useState<InvoiceDetail | null>(null);
+  const [detailMode, setDetailMode] = useState<"bill" | "full" | null>(null);
   const [loadingInvoice, setLoadingInvoice] = useState(false);
   const [actionError, setActionError] = useState("");
 
@@ -90,9 +100,11 @@ export function InvoiceDirectory({
     params.set("sort", "asc");
     if (isStore && paymentFilter) params.set("paymentStatus", paymentFilter);
     if (isStore && statusFilter) params.set("status", statusFilter);
-    if (isStore && fromDate) params.set("from", fromDate);
-    if (isStore && toDate) params.set("to", toDate);
     if (submitted) params.set("q", submitted);
+    else {
+      if (isStore && fromDate) params.set("from", fromDate);
+      if (isStore && toDate) params.set("to", toDate);
+    }
     const boundShopId = getAdminUser()?.shopId;
     if (boundShopId) params.set("shopId", boundShopId);
     params.set("limit", String(pageSize));
@@ -113,16 +125,22 @@ export function InvoiceDirectory({
   const rows = data?.items || [];
   const filtersActive = Boolean(submitted || statusFilter || fromDate || toDate || (isStore && paymentFilter !== "paid"));
 
-  const openInvoice = async (orderId: string) => {
+  const openInvoice = async (orderId: string, mode: "bill" | "full") => {
     setLoadingInvoice(true);
     setActionError("");
-    const result = await adminFetch<InvoiceBillData>(`/api/admin/orders/${orderId}`);
+    const result = await adminFetch<InvoiceDetail>(`/api/admin/orders/${orderId}`);
     setLoadingInvoice(false);
     if (result.error || !result.data) {
       setActionError(result.error || "Could not load invoice");
       return;
     }
+    setDetailMode(mode);
     setSelected(result.data);
+  };
+
+  const closeInvoice = () => {
+    setSelected(null);
+    setDetailMode(null);
   };
 
   return (
@@ -147,7 +165,7 @@ export function InvoiceDirectory({
         <label className="admin-grow">
           <span>Search</span>
           <input
-            placeholder="Invoice no, customer, email or phone"
+            placeholder="Invoice, customer, phone, or product number"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
@@ -207,9 +225,11 @@ export function InvoiceDirectory({
             title={filtersActive ? "No matching invoices" : isStore ? "No store invoices yet" : "No online invoices yet"}
             body={
               filtersActive
-                ? isStore && fromDate
-                  ? "No bills in this date range. Change From or To, or clear Search."
-                  : "Try another invoice number, customer, date, or status."
+                  ? submitted
+                  ? "No bill matches that invoice, customer, or product number."
+                  : isStore && fromDate
+                    ? "No bills in this date range. Change From or To, or clear Search."
+                    : "Try another invoice number, customer, date, or status."
                 : isStore
                   ? "Paid in-store POS sales appear here."
                   : "Online storefront orders appear here."
@@ -257,12 +277,21 @@ export function InvoiceDirectory({
                         <button
                           type="button"
                           className="admin-action-btn"
-                          onClick={() => void openInvoice(order.id)}
+                          onClick={() => void openInvoice(order.id, "bill")}
                           title="View invoice"
                           aria-label={`View invoice INV-${order.order_number}`}
                         >
                           <Eye size={14} strokeWidth={2} />
                           <span>View</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-action-btn"
+                          onClick={() => void openInvoice(order.id, "full")}
+                          title="Full details"
+                          aria-label={`Full details for INV-${order.order_number}`}
+                        >
+                          <span>Full details</span>
                         </button>
                       </div>
                     </td>
@@ -276,11 +305,13 @@ export function InvoiceDirectory({
           <div className="store-sales-total">
             <span>
               Total sales
-              {fromDate && toDate
-                ? fromDate === toDate
-                  ? ` · ${formatIsoDay(fromDate)}`
-                  : ` · ${formatIsoDay(fromDate)} – ${formatIsoDay(toDate)}`
-                : ""}
+              {submitted
+                ? " · matching search"
+                : fromDate && toDate
+                  ? fromDate === toDate
+                    ? ` · ${formatIsoDay(fromDate)}`
+                    : ` · ${formatIsoDay(fromDate)} – ${formatIsoDay(toDate)}`
+                  : ""}
             </span>
             <strong>{formatMoney(data.sales_total || 0)}</strong>
           </div>
@@ -295,7 +326,11 @@ export function InvoiceDirectory({
         />
       </AdminPanel>
 
-      {selected && (
+      {selected && detailMode === "full" ? (
+        <InvoiceFullDetails data={selected} onClose={closeInvoice} />
+      ) : null}
+
+      {selected && detailMode === "bill" && (
         <div className="pos-invoice-overlay" role="dialog" aria-modal="true">
           <div className={`pos-invoice-sheet${isStore ? "" : " pos-invoice-sheet--a4"}`}>
             <div className="tvs-receipt-preview-label">
@@ -320,7 +355,7 @@ export function InvoiceDirectory({
               <button
                 type="button"
                 className="admin-icon-tip"
-                onClick={() => setSelected(null)}
+                onClick={closeInvoice}
                 data-tooltip="Close"
                 aria-label="Close"
               >
@@ -337,5 +372,147 @@ export function InvoiceDirectory({
         </div>
       )}
     </>
+  );
+}
+
+function pieceLabel(item: InvoiceBillData["items"][number]) {
+  const piece = String(item.piece_codes || "").trim();
+  const sku = String(item.sku || "").trim();
+  if (piece && sku && piece.toUpperCase() !== sku.toUpperCase()) return piece;
+  return piece || sku || "—";
+}
+
+function InvoiceFullDetails({ data, onClose }: { data: InvoiceDetail; onClose: () => void }) {
+  const lines = Array.isArray(data.items) ? data.items : [];
+  const discount = Number(data.cashier_discount_amount || data.discount_amount || 0);
+  const credit = Number(data.exchange_credit_amount || 0);
+  const address = data.shipping_address;
+  return (
+    <div className="admin-modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="admin-modal admin-modal--wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="invoice-full-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="admin-modal-head">
+          <div>
+            <p className="eyebrow">Full invoice</p>
+            <h2 id="invoice-full-title">INV-{data.order_number}</h2>
+          </div>
+          <button type="button" className="admin-modal-close" aria-label="Close" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+        <div className="admin-modal-body">
+          <div className="grn-detail-meta">
+            <div>
+              <span className="muted">Date</span>
+              <strong>{formatDate(data.created_at)}</strong>
+            </div>
+            <div>
+              <span className="muted">Customer</span>
+              <strong>{data.customer_name || "—"}</strong>
+            </div>
+            <div>
+              <span className="muted">Phone</span>
+              <strong>{data.customer_phone || address?.phone || "—"}</strong>
+            </div>
+            <div>
+              <span className="muted">Email</span>
+              <strong>{data.customer_email || "—"}</strong>
+            </div>
+            <div>
+              <span className="muted">Payment</span>
+              <strong>
+                {data.payment_status}
+                {data.payment?.provider ? ` · ${data.payment.provider}` : ""}
+              </strong>
+            </div>
+            <div>
+              <span className="muted">Status</span>
+              <strong>{data.status}</strong>
+            </div>
+            <div>
+              <span className="muted">Shop</span>
+              <strong>{data.seller?.shop_name || "—"}</strong>
+            </div>
+            <div>
+              <span className="muted">Cashier</span>
+              <strong>{data.cashier_name || "—"}</strong>
+            </div>
+          </div>
+          {address ? (
+            <p className="muted">
+              {address.line1}
+              {address.line2 ? `, ${address.line2}` : ""}, {address.city}, {address.state}{" "}
+              {address.postal_code}
+            </p>
+          ) : null}
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Piece number</th>
+                <th>HSN</th>
+                <th>Qty</th>
+                <th>Rate</th>
+                <th>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((item, index) => (
+                <tr key={`${item.product_id}-${index}`}>
+                  <td>
+                    <b>{item.product_name}</b>
+                    {item.variant_name ? (
+                      <div className="muted admin-sub">{item.variant_name}</div>
+                    ) : null}
+                  </td>
+                  <td>{pieceLabel(item)}</td>
+                  <td>{item.hsn_code || "—"}</td>
+                  <td>{item.quantity}</td>
+                  <td>{formatMoney(item.unit_price)}</td>
+                  <td>{formatMoney(item.line_total)}</td>
+                </tr>
+              ))}
+              {!lines.length ? (
+                <tr>
+                  <td colSpan={6}>No products on this invoice.</td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+          <div className="grn-detail-meta">
+            <div>
+              <span className="muted">Subtotal</span>
+              <strong>{formatMoney(data.subtotal)}</strong>
+            </div>
+            <div>
+              <span className="muted">Discount</span>
+              <strong>{formatMoney(discount)}</strong>
+            </div>
+            <div>
+              <span className="muted">Exchange credit</span>
+              <strong>{formatMoney(credit)}</strong>
+            </div>
+            <div>
+              <span className="muted">Tax</span>
+              <strong>{formatMoney(data.tax_amount)}</strong>
+            </div>
+            <div>
+              <span className="muted">Total</span>
+              <strong>{formatMoney(data.total_amount)}</strong>
+            </div>
+          </div>
+          <div className="admin-modal-actions">
+            <button type="button" className="admin-ghost-btn" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

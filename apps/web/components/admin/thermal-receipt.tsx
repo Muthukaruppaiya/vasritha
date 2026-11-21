@@ -7,6 +7,8 @@ export type ThermalReceiptItem = {
   product_name: string;
   variant_name: string | null;
   sku: string | null;
+  /** Sold piece codes on this bill, e.g. VAS20260159-0001. */
+  piece_codes?: string | null;
   category_name?: string | null;
   hsn_code?: string | null;
   gst_rate?: number | string | null;

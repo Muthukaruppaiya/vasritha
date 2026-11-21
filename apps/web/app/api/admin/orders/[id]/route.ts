@@ -50,6 +50,7 @@ export async function GET(
     customer_name: string | null;
     customer_email: string | null;
     customer_phone: string | null;
+    cashier_name: string | null;
     courier_name: string | null;
     courier_awb: string | null;
     courier_note: string | null;
@@ -64,9 +65,11 @@ export async function GET(
             o.courier_name, o.courier_awb, o.courier_note,
             coalesce(nullif(o.pos_customer_name, ''), c.full_name) as customer_name,
             coalesce(nullif(o.pos_customer_email, ''), c.email) as customer_email,
-            coalesce(nullif(o.pos_customer_phone, ''), c.phone) as customer_phone
+            coalesce(nullif(o.pos_customer_phone, ''), c.phone) as customer_phone,
+            u.full_name as cashier_name
      from orders o
      left join customers c on c.id = o.customer_id
+     left join users u on u.id = o.created_by
      where o.id = $1`,
     [id]
   );
@@ -85,6 +88,7 @@ export async function GET(
       product_name: string;
       variant_name: string | null;
       sku: string | null;
+      piece_codes: string | null;
       category_name: string | null;
       hsn_code: string | null;
       gst_rate: string | number | null;
@@ -94,6 +98,13 @@ export async function GET(
       returned_qty: number;
     }>(
       `select oi.id, oi.product_id, oi.variant_id, oi.product_name, oi.variant_name, oi.sku,
+              coalesce((
+                select string_agg(i.unit_code, ', ' order by i.seq)
+                from product_items i
+                where i.bill_id = oi.order_id
+                  and (oi.variant_id is null or i.variant_id = oi.variant_id)
+                  and nullif(trim(i.unit_code), '') is not null
+              ), nullif(oi.sku, '')) as piece_codes,
               coalesce(sc.name, c.name) as category_name,
               oi.hsn_code, oi.gst_rate, oi.unit_price, oi.quantity, oi.line_total,
               coalesce((

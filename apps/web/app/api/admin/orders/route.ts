@@ -62,6 +62,23 @@ export async function GET(request: NextRequest) {
          or coalesce(c.phone, '') ilike '%' || $5 || '%'
          or coalesce(o.pos_customer_email, '') ilike '%' || $5 || '%'
          or coalesce(c.email, '') ilike '%' || $5 || '%'
+         or exists (
+           select 1 from order_items oi
+           where oi.order_id = o.id
+             and (
+               coalesce(oi.sku, '') ilike '%' || $5 || '%'
+               or coalesce(oi.product_name, '') ilike '%' || $5 || '%'
+               or coalesce(oi.variant_name, '') ilike '%' || $5 || '%'
+             )
+         )
+         or exists (
+           select 1 from product_items i
+           where i.bill_id = o.id
+             and (
+               coalesce(i.unit_code, '') ilike '%' || $5 || '%'
+               or coalesce(i.barcode, '') ilike '%' || $5 || '%'
+             )
+         )
        )
        and ($6::date is null or (o.created_at at time zone 'Asia/Kolkata')::date >= $6::date)
        and ($7::date is null or (o.created_at at time zone 'Asia/Kolkata')::date <= $7::date)`,
@@ -94,6 +111,23 @@ export async function GET(request: NextRequest) {
          or coalesce(c.phone, '') ilike '%' || $5 || '%'
          or coalesce(o.pos_customer_email, '') ilike '%' || $5 || '%'
          or coalesce(c.email, '') ilike '%' || $5 || '%'
+         or exists (
+           select 1 from order_items oi
+           where oi.order_id = o.id
+             and (
+               coalesce(oi.sku, '') ilike '%' || $5 || '%'
+               or coalesce(oi.product_name, '') ilike '%' || $5 || '%'
+               or coalesce(oi.variant_name, '') ilike '%' || $5 || '%'
+             )
+         )
+         or exists (
+           select 1 from product_items i
+           where i.bill_id = o.id
+             and (
+               coalesce(i.unit_code, '') ilike '%' || $5 || '%'
+               or coalesce(i.barcode, '') ilike '%' || $5 || '%'
+             )
+         )
        )
        and ($6::date is null or (o.created_at at time zone 'Asia/Kolkata')::date >= $6::date)
        and ($7::date is null or (o.created_at at time zone 'Asia/Kolkata')::date <= $7::date)
