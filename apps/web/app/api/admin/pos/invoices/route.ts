@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { ok, requirePermission } from "../../../../../lib/auth/api";
 import { query } from "../../../../../lib/db/pool";
+import { ensurePosSchema } from "../../../../../lib/pos";
 import { resolveShopScope } from "../../../../../lib/shop-scope";
 
 /** Normalize printed bill codes like INV-POS-81471344 → POS-81471344. */
@@ -18,6 +19,8 @@ export async function GET(request: NextRequest) {
   const { error, ctx } = await requirePermission(request, "pos:create");
   if (error || !ctx) return error;
 
+  await ensurePosSchema();
+
   const { searchParams } = new URL(request.url);
   const rawQ = String(searchParams.get("q") || "").trim();
   const preferredShop = searchParams.get("shopId");
@@ -33,9 +36,12 @@ export async function GET(request: NextRequest) {
   const data = await query(
     `select o.id, o.order_number, o.created_at, o.total_amount, o.subtotal,
             o.payment_status, o.status::text as status, o.shop_id,
+            coalesce(o.is_amended, false) as is_amended,
+            o.amended_at,
+            o.amend_note,
             coalesce(nullif(o.pos_customer_name, ''), c.full_name) as customer_name,
             coalesce(nullif(o.pos_customer_phone, ''), c.phone) as customer_phone,
-            (select count(*)::int from order_items oi where oi.order_id = o.id) as line_count
+            (select count(*)::int from order_items oi where oi.order_id = o.id and oi.quantity > 0) as line_count
      from orders o
      left join customers c on c.id = o.customer_id
      where coalesce(o.channel, 'online') = 'pos'

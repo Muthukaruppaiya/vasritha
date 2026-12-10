@@ -45,6 +45,7 @@ export type Permission =
   | "invoices:print"
   | "invoices:share"
   | "invoices:own"
+  | "invoices:amend"
   | "returns:initiate"
   | "returns:handle"
   | "cms:manage"
@@ -189,6 +190,7 @@ const ALL_STAFF_PERMISSIONS: Permission[] = [
   "pos:create",
   "invoices:print",
   "invoices:share",
+  "invoices:amend",
   "returns:initiate",
   "returns:handle",
   "cms:manage",
@@ -232,6 +234,7 @@ export const ROLE_PERMISSIONS: Record<AppRole, Permission[]> = {
     "pos:create",
     "invoices:print",
     "invoices:share",
+    "invoices:amend",
     "returns:initiate",
     "returns:handle",
     "cms:manage",
@@ -357,6 +360,7 @@ export const ADMIN_NAV_PERMISSIONS: Record<string, Permission[]> = {
   "/admin/billing/dues": ["pos:create", "invoices:print", "finance:read"],
   "/admin/invoices/online": ["invoices:print", "orders:view", "orders:manage"],
   "/admin/invoices/store": ["invoices:print", "pos:create", "orders:view"],
+  "/admin/invoices/amend": ["invoices:amend"],
   "/admin/customers": ["customers:search", "customers:support", "customers:manage"],
   "/admin/users": ["users:manage"],
   "/admin/login-log": ["audit:read", "users:manage"],
@@ -391,6 +395,9 @@ export const ADMIN_NAV_PERMISSIONS: Record<string, Permission[]> = {
   "/admin/reports/salesman": ["reports:ops", "reports:finance", "dashboard:ops"],
   "/admin/reports/stock_value": ["reports:ops", "reports:finance", "dashboard:ops", "stock:operate"]
 };
+
+/** Roles allowed to amend store invoices (remove lines / restock / damage). */
+export const INVOICE_AMEND_ROLES: AppRole[] = ["super_admin", "business_owner"];
 
 /** Paths a billing-only staff member may open (sales-person workspace). */
 export const BILLING_STAFF_PATHS = [

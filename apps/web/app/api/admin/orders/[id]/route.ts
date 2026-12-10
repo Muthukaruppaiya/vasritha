@@ -12,11 +12,25 @@ import { ensureOrderCourierSchema } from "../../../../../lib/order-courier";
 import { resolveShopScope } from "../../../../../lib/shop-scope";
 import { ensurePosSchema } from "../../../../../lib/pos";
 import { resolveBillDiscountSplit } from "../../../../../lib/exchange-credit";
+import { getOrderNotifications } from "../../../../../lib/order-notifications";
 
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await context.params;
+
+  // Turbopack sometimes routes /orders/notifications into [id] — serve it here.
+  if (id === "notifications") {
+    const { error } = await requireAnyPermission(request, [
+      "orders:view",
+      "orders:manage",
+      "orders:fulfill"
+    ]);
+    if (error) return error;
+    return ok(await getOrderNotifications());
+  }
+
   const { error, ctx } = await requireAnyPermission(request, [
     "orders:view",
     "orders:manage",
@@ -29,7 +43,6 @@ export async function GET(
   await ensureOrderCourierSchema();
   await ensurePosSchema();
 
-  const { id } = await context.params;
   const order = await queryOne<{
     id: string;
     order_number: string;

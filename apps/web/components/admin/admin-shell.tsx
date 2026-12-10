@@ -25,6 +25,7 @@ import {
   ChevronDown,
   Bell,
   FileText,
+  FilePenLine,
   SlidersHorizontal,
   Plug,
   Store,
@@ -138,7 +139,8 @@ const navModules: NavModule[] = [
     icon: FileText,
     children: [
       { label: "Online Invoice", href: "/admin/invoices/online", icon: FileText },
-      { label: "Store Invoice", href: "/admin/invoices/store", icon: Receipt }
+      { label: "Store Invoice", href: "/admin/invoices/store", icon: Receipt },
+      { label: "Amend invoice", href: "/admin/invoices/amend", icon: FilePenLine }
     ]
   },
   {
@@ -235,6 +237,7 @@ function resolveTopbarMeta(pathname: string, modules: NavModule[]) {
     { href: "/admin/inventory/ledger", kicker: "Catalogue", title: "Stock ledger" },
     { href: "/admin/billing/shift", kicker: "Sales", title: "Shift handover" },
     { href: "/admin/billing/dues", kicker: "Sales", title: "Credit dues" },
+    { href: "/admin/invoices/amend", kicker: "Invoice", title: "Amend invoice" },
     { href: "/admin/login-log", kicker: "People", title: "Login log" }
   ];
 
@@ -476,7 +479,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     let cancelled = false;
 
     const load = async () => {
-      const result = await adminFetch<OrderNotifications>("/api/admin/orders/notifications");
+      const result = await adminFetch<OrderNotifications>("/api/admin/order-notifications");
       if (cancelled || result.error || !result.data) return;
       setNotifications({
         activeCount: result.data.activeCount || 0,

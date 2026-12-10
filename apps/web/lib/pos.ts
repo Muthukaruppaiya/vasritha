@@ -50,6 +50,18 @@ export async function ensurePosSchema() {
   await query(`
     create index if not exists orders_created_by_idx on public.orders (created_by)
   `);
+  await query(`
+    alter table public.orders
+      add column if not exists is_amended boolean not null default false
+  `);
+  await query(`
+    alter table public.orders
+      add column if not exists amended_at timestamptz
+  `);
+  await query(`
+    alter table public.orders
+      add column if not exists amend_note text
+  `);
   posSchemaReady = true;
 }
 
