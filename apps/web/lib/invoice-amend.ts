@@ -340,27 +340,36 @@ export async function amendInvoiceLines(
     [input.orderId]
   );
 
-  const discountCap = round2(Number(order.discount_amount) || 0);
+  const newSubtotal = round2(
+    remainingItems.reduce((sum, row) => sum + Number(row.line_total || 0), 0)
+  );
+
+  // Keep the original discount RATE (e.g. 15%), not the old rupee amount.
+  // Keeping the rupee amount makes the % jump after lines are removed.
+  const oldSubtotal = round2(Number(order.subtotal) || 0);
+  const oldDiscount = round2(Number(order.discount_amount) || 0);
+  const oldCashier = round2(Number(order.cashier_discount_amount) || 0);
+  const oldExchange = round2(Number(order.exchange_credit_amount) || 0);
+  const discountRate = oldSubtotal > 0 ? oldDiscount / oldSubtotal : 0;
+  const newDiscount = Math.min(newSubtotal, round2(newSubtotal * discountRate));
+
+  const oldSplit = oldCashier + oldExchange;
+  let cashierPart = 0;
+  let exchangePart = 0;
+  if (oldSplit > 0.009) {
+    cashierPart = round2(newDiscount * (oldCashier / oldSplit));
+    exchangePart = round2(Math.max(0, newDiscount - cashierPart));
+  } else {
+    cashierPart = newDiscount;
+  }
+
   const taxSummary = summariseInclusiveLines(
     remainingItems.map((row) => ({
       line_total: Number(row.line_total),
       gst_rate: normalizeGstRate(row.gst_rate, 5)
     })),
-    discountCap,
+    newDiscount,
     false
-  );
-
-  const newSubtotal = round2(
-    remainingItems.reduce((sum, row) => sum + Number(row.line_total || 0), 0)
-  );
-  const newDiscount = Math.min(discountCap, newSubtotal);
-  const cashierPart = Math.min(
-    round2(Number(order.cashier_discount_amount) || 0),
-    newDiscount
-  );
-  const exchangePart = Math.min(
-    round2(Number(order.exchange_credit_amount) || 0),
-    round2(newDiscount - cashierPart)
   );
   const newTotal = taxSummary.payable;
   const refundAmount = round2(Math.max(0, beforeTotal - newTotal));

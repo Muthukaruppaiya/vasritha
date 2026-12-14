@@ -35,6 +35,7 @@ type InvoiceRow = {
   status: string;
   total_amount: string;
   created_at: string;
+  is_amended?: boolean;
 };
 
 type InvoiceChannel = "online" | "pos";
@@ -71,6 +72,12 @@ const STORE_STATUS_FILTERS = [
   { value: "cancelled", label: "Cancelled" }
 ] as const;
 
+const STORE_AMENDED_FILTERS = [
+  { value: "", label: "All invoices" },
+  { value: "1", label: "Amended only" },
+  { value: "0", label: "Not amended" }
+] as const;
+
 export function InvoiceDirectory({
   channel,
   title
@@ -82,6 +89,7 @@ export function InvoiceDirectory({
   const [submitted, setSubmitted] = useState("");
   const [paymentFilter, setPaymentFilter] = useState(channel === "pos" ? "paid" : "");
   const [statusFilter, setStatusFilter] = useState("");
+  const [amendedFilter, setAmendedFilter] = useState("");
   const [fromDate, setFromDate] = useState(() => (channel === "pos" ? indiaToday() : ""));
   const [toDate, setToDate] = useState(() => (channel === "pos" ? indiaToday() : ""));
   const [selected, setSelected] = useState<InvoiceDetail | null>(null);
@@ -100,6 +108,7 @@ export function InvoiceDirectory({
     params.set("sort", "asc");
     if (isStore && paymentFilter) params.set("paymentStatus", paymentFilter);
     if (isStore && statusFilter) params.set("status", statusFilter);
+    if (isStore && amendedFilter) params.set("amended", amendedFilter);
     if (submitted) params.set("q", submitted);
     else {
       if (isStore && fromDate) params.set("from", fromDate);
@@ -110,7 +119,18 @@ export function InvoiceDirectory({
     params.set("limit", String(pageSize));
     params.set("offset", String(page * pageSize));
     return `/api/admin/orders?${params.toString()}`;
-  }, [channel, fromDate, isStore, page, pageSize, paymentFilter, statusFilter, submitted, toDate]);
+  }, [
+    amendedFilter,
+    channel,
+    fromDate,
+    isStore,
+    page,
+    pageSize,
+    paymentFilter,
+    statusFilter,
+    submitted,
+    toDate
+  ]);
 
   const { data, error, loading } = useAdminQuery<{
     items: InvoiceRow[];
@@ -120,10 +140,17 @@ export function InvoiceDirectory({
 
   useEffect(() => {
     setPage(0);
-  }, [channel, submitted, pageSize, paymentFilter, statusFilter, fromDate, toDate]);
+  }, [amendedFilter, channel, submitted, pageSize, paymentFilter, statusFilter, fromDate, toDate]);
 
   const rows = data?.items || [];
-  const filtersActive = Boolean(submitted || statusFilter || fromDate || toDate || (isStore && paymentFilter !== "paid"));
+  const filtersActive = Boolean(
+    submitted ||
+      statusFilter ||
+      amendedFilter ||
+      fromDate ||
+      toDate ||
+      (isStore && paymentFilter !== "paid")
+  );
 
   const openInvoice = async (orderId: string, mode: "bill" | "full") => {
     setLoadingInvoice(true);
@@ -196,6 +223,19 @@ export function InvoiceDirectory({
               </select>
             </label>
             <label>
+              <span>Amend</span>
+              <select
+                value={amendedFilter}
+                onChange={(e) => setAmendedFilter(e.target.value)}
+              >
+                {STORE_AMENDED_FILTERS.map((option) => (
+                  <option key={option.label} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
               <span>From</span>
               <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
             </label>
@@ -255,6 +295,9 @@ export function InvoiceDirectory({
                   <tr key={order.id}>
                     <td>
                       <b>INV-{order.order_number}</b>
+                      {order.is_amended ? (
+                        <div className="muted admin-sub">Amended invoice</div>
+                      ) : null}
                     </td>
                     <td>
                       <div>{order.customer_name || "—"}</div>

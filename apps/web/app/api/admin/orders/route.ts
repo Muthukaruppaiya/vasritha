@@ -8,6 +8,7 @@ import {
   ORDER_FULFILLMENT_STATUSES,
   orderStatusLabel
 } from "../../../../lib/order-status";
+import { ensurePosSchema } from "../../../../lib/pos";
 import { resolveShopScope } from "../../../../lib/shop-scope";
 
 const FULFILLMENT_STATUSES = new Set<string>(ORDER_FULFILLMENT_STATUSES);
@@ -22,12 +23,20 @@ export async function GET(request: NextRequest) {
   if (error || !ctx) return error;
 
   await ensureOrderCourierSchema();
+  await ensurePosSchema();
 
   const { searchParams } = new URL(request.url);
   const status = searchParams.get("status");
   const channel = searchParams.get("channel");
   const paymentStatus = searchParams.get("paymentStatus");
   const preferredShop = searchParams.get("shopId");
+  const amendedRaw = (searchParams.get("amended") || "").trim().toLowerCase();
+  const amendedFilter =
+    amendedRaw === "1" || amendedRaw === "true" || amendedRaw === "yes"
+      ? true
+      : amendedRaw === "0" || amendedRaw === "false" || amendedRaw === "no"
+        ? false
+        : null;
   const qRaw = (searchParams.get("q") || "").trim().replace(/^inv[-\s]*/i, "");
   const q = qRaw.replace(/[%_]/g, "").trim() || null;
   const from = /^\d{4}-\d{2}-\d{2}$/.test(searchParams.get("from") || "")
@@ -43,7 +52,7 @@ export async function GET(request: NextRequest) {
   const sortAsc = searchParams.get("sort") === "asc";
   const scope = await resolveShopScope(ctx, preferredShop);
   const shopId = scope.mode === "one" ? scope.shopId : preferredShop || null;
-  const filters = [status, channel, paymentStatus, shopId, q, from, to];
+  const filters = [status, channel, paymentStatus, shopId, q, from, to, amendedFilter];
 
   const totalRow = await queryOne<{ c: number; sales_total: string }>(
     `select count(*)::int as c, coalesce(sum(o.total_amount), 0)::text as sales_total
@@ -81,7 +90,8 @@ export async function GET(request: NextRequest) {
          )
        )
        and ($6::date is null or (o.created_at at time zone 'Asia/Kolkata')::date >= $6::date)
-       and ($7::date is null or (o.created_at at time zone 'Asia/Kolkata')::date <= $7::date)`,
+       and ($7::date is null or (o.created_at at time zone 'Asia/Kolkata')::date <= $7::date)
+       and ($8::boolean is null or coalesce(o.is_amended, false) = $8)`,
     filters
   );
 
@@ -91,6 +101,9 @@ export async function GET(request: NextRequest) {
             o.tax_amount, o.shipping_amount, o.total_amount,
             coalesce(o.channel, 'online') as channel, o.shop_id, o.created_at,
             o.courier_name, o.courier_awb, o.courier_note, o.created_by,
+            coalesce(o.is_amended, false) as is_amended,
+            o.amended_at,
+            o.amend_note,
             coalesce(nullif(o.pos_customer_name, ''), c.full_name) as customer_name,
             coalesce(nullif(o.pos_customer_email, ''), c.email) as customer_email,
             coalesce(nullif(o.pos_customer_phone, ''), c.phone) as customer_phone,
@@ -131,8 +144,9 @@ export async function GET(request: NextRequest) {
        )
        and ($6::date is null or (o.created_at at time zone 'Asia/Kolkata')::date >= $6::date)
        and ($7::date is null or (o.created_at at time zone 'Asia/Kolkata')::date <= $7::date)
+       and ($8::boolean is null or coalesce(o.is_amended, false) = $8)
      order by o.created_at ${sortAsc ? "asc" : "desc"}
-     limit $8 offset $9`,
+     limit $9 offset $10`,
     [...filters, limit, offset]
   );
   return ok({
